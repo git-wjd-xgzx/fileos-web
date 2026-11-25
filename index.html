@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>FileOS 1.3</title>
+<title>FileOS 2.0</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2335">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,6 +16,7 @@ header{display:flex;align-items:center;gap:8px;padding:14px 16px 6px}
 h1{font-size:19px;margin:0;flex:1}
 button{border:0;border-radius:10px;background:var(--card);color:var(--text);padding:9px 14px;font-size:13px;font-weight:600}
 button.pri{background:linear-gradient(135deg,#0099ff,#20a9ff)}
+button.danger{background:rgba(255,59,48,.18);color:#ff8a80}
 #status{padding:0 16px 8px;color:var(--dim);font-size:12px;line-height:1.5;white-space:pre-line}
 .row{display:flex;gap:8px;overflow-x:auto;padding:6px 12px;scrollbar-width:none}
 .row::-webkit-scrollbar{display:none}
@@ -26,20 +27,22 @@ main{padding:4px 12px 24px}
 .t{font-size:15px;font-weight:700}
 .s{font-size:12px;color:var(--dim);margin-top:3px}
 .empty{color:var(--dim);text-align:center;padding:30px 0;font-size:14px}
-dialog{border:0;border-radius:16px;background:var(--card);color:var(--text);padding:18px;width:92%;max-width:420px}
+dialog{border:0;border-radius:16px;background:var(--card);color:var(--text);padding:18px;width:92%;max-width:440px;max-height:88vh;overflow:auto}
 dialog::backdrop{background:rgba(0,0,0,.6)}
-input{width:100%;padding:11px;border-radius:10px;border:0;background:#1a2335;color:#fff;font-size:14px;margin:8px 0}
+input,textarea{width:100%;padding:11px;border-radius:10px;border:0;background:#1a2335;color:#fff;font-size:14px;margin:8px 0}
+textarea{min-height:70px;resize:vertical}
 label{font-size:12px;color:var(--dim);display:block;margin-top:10px}
 .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.tag{display:inline-block;padding:1px 8px;border-radius:9px;background:rgba(255,255,255,.08);font-size:11px;color:var(--dim);margin:2px 2px 0 0}
 </style>
 </head>
 <body>
 <header>
-  <h1>FileOS <span style="font-size:12px;opacity:.6;font-weight:400">1.3</span></h1>
+  <h1>FileOS <span style="font-size:12px;opacity:.6;font-weight:400">2.0</span></h1>
   <button id="btnRefresh">刷新</button>
   <button id="btnSet">设置</button>
 </header>
-<div id="status">尚未读取数据 · 点「设置」粘贴 Gist 链接</div>
+<div id="status">尚未读取数据 · 点「设置」填 Token 或 Gist 链接</div>
 <div class="row" id="classRow"></div>
 <div class="row" id="tabRow"></div>
 <div class="row" id="subjRow" style="display:none"></div>
@@ -47,213 +50,288 @@ label{font-size:12px;color:var(--dim);display:block;margin-top:10px}
 
 <dialog id="dlg">
   <b>设置</b>
-  <label>Gist 链接（https://gist.github.com/用户名/ID）</label>
-  <input id="inLink" placeholder="https://gist.github.com/..." autocapitalize="off" autocorrect="off">
-  <label>GitHub Token（可选，私有 Gist 用；只存本机浏览器）</label>
+  <label>Gist 链接（可只填链接；私有 Gist 需同时填 Token）</label>
+  <input id="inLink" placeholder="https://gist.github.com/用户名/ID" autocapitalize="off" autocorrect="off">
+  <label>GitHub Token（gist 读写权限，存本机浏览器）</label>
   <input id="inToken" type="password" placeholder="ghp_xxx / github_pat_xxx" autocapitalize="off" autocorrect="off">
-  <label>或直接从本地导入 JSON 文件</label>
-  <input id="inFile" type="file" accept=".json,application/json">
+  <label>班级密码（当前班级）</label>
   <div class="btns">
-    <button class="pri" id="btnSaveLink">保存并用链接读取</button>
+    <button id="btnSetPwd">设置/修改本班密码</button>
+    <button id="btnClearPwd" class="danger">清除本班密码</button>
+  </div>
+  <label>加分科目（逗号或换行分隔，需 Token 同步云端）</label>
+  <textarea id="inSubjects"></textarea>
+  <label>加分类型（逗号或换行分隔）</label>
+  <textarea id="inTypes"></textarea>
+  <div class="btns">
+    <button id="btnSaveLink" class="pri">保存并读取</button>
+    <button id="btnSaveSettings">保存科目/类型</button>
     <button id="btnClear">清除缓存</button>
     <button id="btnClose">关闭</button>
   </div>
+  <label>或从本地导入 JSON 文件</label>
+  <input id="inFile" type="file" accept=".json,application/json">
 </dialog>
 
 <script>
-const CLASSES=['初三9班','初三10班'];
+const CLASSES=['初三1班','初三3班','初三5班','初三7班','初三9班','初三10班','初三13班'];
 const TABS=['排行榜','学生','小组','商城','明细'];
-const SUBJECTS=['全部','语文','数学','英语','物理','化学','生物','政治','历史','地理','体育','美术','音乐','信息','不选科'];
-const KEY_LINK='fileos-m-link', KEY_CLASS='fileos-m-class', KEY_CACHE='fileos-m-cache';
-let curClass=localStorage.getItem(KEY_CLASS)||CLASSES[0];
-let tab=0, subject='全部', data=null, source='';
-
+const DEFAULT_SUBJECTS=['语文','数学','英语','物理','化学','生物','政治','历史','地理','体育','美术','音乐','信息'];
+const DEFAULT_TYPES=['积极发言','认真听讲','作业优秀','违反纪律','迟到','任务单优秀','上课吃东西','辅助加分','黑板讲题'];
+const DESC='FileOS 云端备份';
+const BACKUP='fileos-cloud-backup.json';
+const SETTINGS='fileos-settings.json';
+const KEY_LINK='fileos-m-link', KEY_CLASS='fileos-m-class', KEY_CACHE='fileos-m-cache', KEY_TOKEN='fileos-m-token', KEY_SET='fileos-m-settings';
+let curClass=localStorage.getItem(KEY_CLASS)||'初三9班';
+if(CLASSES.indexOf(curClass)<0) curClass='初三9班';
+let tab=0, subject='全部', data=null, source='', dataClass='';
+let subjects=DEFAULT_SUBJECTS.slice(), types=DEFAULT_TYPES.slice(), lastBackup=null;
 const $=id=>document.getElementById(id);
 const toast=m=>{ $('status').textContent=m; };
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-function renderChips(box, items, active, onPick){
-  box.innerHTML='';
-  items.forEach(x=>{
-    const b=document.createElement('div');
-    b.className='chip'+(x===active?' on':'');
-    b.textContent=x;
-    b.onclick=()=>onPick(x);
-    box.appendChild(b);
+function loadSettingsLocal(){
+  try{ const o=JSON.parse(localStorage.getItem(KEY_SET)||'null'); if(o&&Array.isArray(o.subjects)&&o.subjects.length) subjects=o.subjects; if(o&&Array.isArray(o.types)&&o.types.length) types=o.types; }catch(e){}
+}
+function saveSettingsLocal(){ try{ localStorage.setItem(KEY_SET, JSON.stringify({subjects,types})); }catch(e){} }
+function subjectsAll(){ return ['全部'].concat(subjects).concat(['不选科']); }
+function tokenNow(){ return (localStorage.getItem(KEY_TOKEN)||'').trim(); }
+function linkNow(){ return (localStorage.getItem(KEY_LINK)||'').trim(); }
+function pwdKey(cls){ return 'fileos-m-pwd-'+cls; }
+function getPwd(cls){ try{ return localStorage.getItem(pwdKey(cls))||''; }catch(e){ return ''; } }
+function setPwd(cls,v){ try{ if(v) localStorage.setItem(pwdKey(cls),v); else localStorage.removeItem(pwdKey(cls)); }catch(e){} }
+
+async function sha256hex(txt){
+  const s=String(txt||'');
+  if(window.crypto&&window.crypto.subtle&&window.TextEncoder){
+    const b=await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    return Array.from(new Uint8Array(b)).map(x=>('0'+x.toString(16)).slice(-2)).join('');
+  }
+  let h1=0x811c9dc5,h2=0; for(let i=0;i<s.length;i++){h1^=s.charCodeAt(i);h1=Math.imul(h1,16777619)>>>0;h2=(Math.imul(h2,31)+s.charCodeAt(i))>>>0;}
+  return ('0000000'+h1.toString(16)).slice(-8)+('0000000'+h2.toString(16)).slice(-8);
+}
+async function appPrompt(msg, password){
+  return new Promise(res=>{
+    const bg=document.createElement('div');
+    bg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:99;display:flex;align-items:center;justify-content:center;padding:20px';
+    bg.innerHTML='<div style="background:#252d42;border-radius:16px;padding:16px;width:min(400px,92vw)"><div style="font-size:14px;font-weight:700;margin-bottom:10px;white-space:pre-wrap">'+esc(msg)+'</div>'
+      +'<input id="pvIn" '+(password?'type="password"':'')+' style="width:100%;box-sizing:border-box"><div class="btns" style="justify-content:flex-end"><button id="pvNo">取消</button><button id="pvOk" class="pri">确定</button></div></div>';
+    document.body.appendChild(bg);
+    const inp=bg.querySelector('#pvIn'); inp.focus();
+    const done=v=>{ try{bg.remove();}catch(e){} res(v); };
+    bg.querySelector('#pvOk').onclick=()=>done(inp.value);
+    bg.querySelector('#pvNo').onclick=()=>done(null);
+    inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){e.preventDefault();done(inp.value);} if(e.key==='Escape'){e.preventDefault();done(null);} });
   });
 }
 
-let dataClass='';
+async function apiGet(path, token){
+  const r=await fetch('https://api.github.com'+path,{cache:'no-store',headers:Object.assign({Accept:'application/vnd.github+json','User-Agent':'FileOS-Web'},token?{Authorization:'Bearer '+token}:{})});
+  const t=await r.text(); let j=null; try{j=JSON.parse(t);}catch(e){}
+  if(!r.ok) throw new Error('HTTP '+r.status+' · '+((j&&j.message)||t.slice(0,80)));
+  return j;
+}
+async function apiPatchGist(id, token, files){
+  const r=await fetch('https://api.github.com/gists/'+id,{method:'PATCH',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'User-Agent':'FileOS-Web','Content-Type':'application/json'},body:JSON.stringify({files})});
+  const t=await r.text(); let j=null; try{j=JSON.parse(t);}catch(e){}
+  if(!r.ok) throw new Error('写入失败 HTTP '+r.status+' · '+((j&&j.message)||t.slice(0,80)));
+  return j;
+}
+async function fileText(token, file){
+  if(!file) return '';
+  let c=file.content||'';
+  if(file.truncated&&file.raw_url){ try{ const r=await fetch(file.raw_url,{headers:token?{Authorization:'Bearer '+token}:{}}); c=await r.text(); }catch(e){} }
+  return c;
+}
+function candidates(cls){ return ['fileos-cloud-backup-'+cls+'.json', BACKUP]; }
+function parseClassInfo(content, fileName, gistId, gistUpdated){
+  try{
+    const root=JSON.parse(content); const d=root.data||{};
+    return {cls:root.class||'', file:fileName, gistId, gistUpdated, savedAt:root.savedAt||'', passwordHash:root.classPassword||'',
+      raw:content, data:d, counts:{students:(d.names||[]).length, records:(d.scores||[]).length}};
+  }catch(e){ return null; }
+}
+async function readBackupFromGist(token, gistId, cls){
+  const full=await apiGet('/gists/'+gistId, token);
+  const files=(full&&full.files)||{};
+  let best=null;
+  for(const name of candidates(cls)){
+    if(!files[name]) continue;
+    const content=await fileText(token, files[name]);
+    if(!content||!content.trim().startsWith('{')) continue;
+    const info=parseClassInfo(content, name, gistId, full.updated_at||'');
+    if(!info) continue;
+    if(!info.cls||info.cls===cls) return {info, full, files};
+    if(!best) best={info, full, files};
+  }
+  return best;
+}
+async function findClassBackup(token, cls){
+  const list=await apiGet('/gists?per_page=100', token);
+  const pref=(Array.isArray(list)?list:[]).filter(g=>String(g.description||'').startsWith(DESC));
+  for(const g of pref){
+    if(!String(g.description||'').includes(cls)) continue;
+    const hit=await readBackupFromGist(token, g.id, cls);
+    if(hit&&!hit.info.cls) return hit;
+    if(hit&&hit.info.cls===cls) return hit;
+  }
+  for(const g of pref.slice(0,12)){
+    const hit=await readBackupFromGist(token, g.id, cls);
+    if(hit&&hit.info.cls===cls) return hit;
+  }
+  return null;
+}
+function rawUrlCandidates(link, cls){
+  const m=String(link).match(/gist\.github\.com\/([^\/#]+)\/([0-9a-f]+)/i);
+  if(!m) return null;
+  return candidates(cls).map(n=>'https://gist.githubusercontent.com/'+m[1]+'/'+m[2]+'/raw/'+encodeURIComponent(n));
+}
+
+async function pickClassPassword(cls){
+  let hash=getPwd(cls);
+  if(!hash){
+    const token=tokenNow();
+    if(token){ try{ const hit=await findClassBackup(token, cls); if(hit) hash=hit.info.passwordHash||''; }catch(e){} }
+  }
+  return hash;
+}
+async function trySwitchClass(cls){
+  if(cls===curClass) return;
+  const hash=await pickClassPassword(cls);
+  if(hash){
+    const v=await appPrompt('切换到【'+cls+'】需要班级密码：', true);
+    if(v===null){ render(); return; }
+    if(await sha256hex(String(v).trim())!==hash){ alert('班级密码错误，无法切换'); render(); return; }
+  }
+  curClass=cls; localStorage.setItem(KEY_CLASS,cls);
+  data=null; dataClass=''; source='';
+  await loadLink();
+}
+async function setClassPassword(){
+  const token=tokenNow();
+  if(!token){ alert('需要先填 Token 并保存，才能设置/同步班级密码'); return; }
+  const cur=getPwd(curClass);
+  const v=await appPrompt((cur?'修改/清除':'设置')+'【'+curClass+'】的班级密码：\n（留空 = 清除）', true);
+  if(v===null) return;
+  const newHash=String(v).trim()===''?'':await sha256hex(String(v).trim());
+  try{
+    const hit=await findClassBackup(token, curClass);
+    if(!hit){ alert('云端没有当前班级的备份，请先在桌面端保存该班数据'); return; }
+    const root=JSON.parse(hit.info.raw||JSON.stringify({app:'FileOS',class:hit.info.cls,data:hit.info.data,classPassword:hit.info.passwordHash,savedAt:hit.info.savedAt}));
+    root.classPassword=newHash;
+    await apiPatchGist(hit.info.gistId, token, {[hit.info.file]:{content:JSON.stringify(root,null,2)}});
+    setPwd(curClass,newHash);
+    toast('✅ 班级密码已'+(newHash?'设置':'清除')+'并同步到云端');
+  }catch(e){ alert('同步失败：'+e.message); }
+}
+async function saveSubjectsTypes(){
+  subjects=splitList($('inSubjects').value); types=splitList($('inTypes').value);
+  saveSettingsLocal(); render();
+  const token=tokenNow();
+  if(!token){ toast('已保存到本机；如需同步手机/桌面端，请填 Token 后再次保存'); return; }
+  try{
+    const list=await apiGet('/gists?per_page=100', token);
+    const pref=(Array.isArray(list)?list:[]).filter(g=>String(g.description||'').startsWith(DESC));
+    if(!pref.length) throw new Error('云端还没有备份');
+    const g=pref[0];
+    await apiPatchGist(g.id, token, {[SETTINGS]:{content:JSON.stringify({app:'FileOS',version:'27.4.2',subjects,scoreTypes:types,savedAt:stamp()},null,2)}});
+    toast('✅ 科目/类型已同步到云端');
+  }catch(e){ toast('本机已保存，云端同步失败：'+e.message); }
+}
+function splitList(v){ return String(v||'').split(/[\n,，、]+/).map(x=>x.trim()).filter(Boolean); }
+function stamp(){ const d=new Date(),p=n=>('0'+n).slice(-2); return d.getFullYear()+'/'+p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }
+
+function renderChips(box, items, active, onPick){
+  box.innerHTML='';
+  items.forEach(x=>{ const b=document.createElement('div'); b.className='chip'+(x===active?' on':''); b.textContent=x; b.onclick=()=>onPick(x); box.appendChild(b); });
+}
 function inCls(s){ return !s.cls || !dataClass || s.cls===dataClass; }
-function totals(){
-  const t={};
-  (data.names||[]).forEach(n=>t[n]=0);
-  (data.scores||[]).forEach(s=>{ if(inCls(s)) t[s.who]=(t[s.who]||0)+s.num; });
-  return t;
-}
-function idOf(name){
-  const sm=data.studentMap||{};
-  for(const k in sm) if(sm[k]===name) return k;
-  return '—';
-}
-function groupMembers(g){
-  const i=Math.max(g.indexOf('：'),g.indexOf(':'));
-  const name=i>0?g.slice(0,i):g;
-  const ms=i>0?g.slice(i+1).trim().split(/\s+/).filter(Boolean):[];
-  return {name,ms};
-}
-
+function totals(){ const t={}; (data.names||[]).forEach(n=>t[n]=0); (data.scores||[]).forEach(s=>{ if(inCls(s)) t[s.who]=(t[s.who]||0)+s.num; }); return t; }
+function idOf(name){ const sm=data.studentMap||{}; for(const k in sm) if(sm[k]===name) return k; return '—'; }
+function groupMembers(g){ const i=Math.max(g.indexOf('：'),g.indexOf(':')); return {name:i>0?g.slice(0,i):g, ms:i>0?g.slice(i+1).trim().split(/\s+/).filter(Boolean):[]}; }
 function render(){
-  renderChips($('classRow'), CLASSES, curClass, c=>{ curClass=c; localStorage.setItem(KEY_CLASS,c); render(); });
+  renderChips($('classRow'), CLASSES, curClass, c=>{ trySwitchClass(c); });
   renderChips($('tabRow'), TABS, TABS[tab], t=>{ tab=TABS.indexOf(t); render(); });
-  $('subjRow').style.display = tab===4 ? 'flex' : 'none';
-  renderChips($('subjRow'), SUBJECTS, subject, s=>{ subject=s; render(); });
-
+  $('subjRow').style.display=tab===4?'flex':'none';
+  renderChips($('subjRow'), subjectsAll(), subject, s=>{ subject=s; render(); });
   const box=$('list');
-  if(!data || !(data.names||[]).length){
-    box.innerHTML='<div class="empty">暂无数据<br>点右上「设置」粘贴 Gist 链接</div>';
-    return;
-  }
-  const t=totals();
-  let html='';
-  if(tab===0){
-    Object.entries(t).sort((a,b)=>b[1]-a[1]).forEach(([n,v],i)=>{
-      html+='<div class="item"><div class="t">'+(i+1)+'. '+n+' &nbsp;'+v+' 分</div><div class="s">第 '+(i+1)+' 名</div></div>';
-    });
-  } else if(tab===1){
-    const names=(data.names||[]).slice();
-    names.forEach(n=>{
-      html+='<div class="item"><div class="t">'+n+'</div><div class="s">学号 '+idOf(n)+' · 总分 '+(t[n]||0)+' 分</div></div>';
-    });
-  } else if(tab===2){
-    (data.customGroups||[]).forEach(g=>{
-      const {name,ms}=groupMembers(g);
-      const sum=ms.reduce((a,m)=>a+(t[m]||0),0);
-      html+='<div class="item"><div class="t">'+name+' &nbsp;总分 '+sum+' 分</div><div class="s">'+ms.length+' 人：'+ms.join(' ')+'</div></div>';
-    });
-  } else if(tab===3){
-    (data.goodsList||[]).forEach(g=>{
-      html+='<div class="item"><div class="t">'+g.name+'</div><div class="s">'+g.price+' 分</div></div>';
-    });
-    (data.buyRecords||[]).forEach(b=>{
-      html+='<div class="item"><div class="t">'+b.user+' 购买 '+b.goods+'（-'+b.price+' 分）</div><div class="s">'+b.time+(b.buyer?' · '+b.buyer:'')+'</div></div>';
-    });
-  } else {
-    const list=(data.scores||[]).filter(s=>inCls(s) && (subject==='全部'||(s.subject||'不选科')===subject))
-      .sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
-    list.forEach(s=>{
-      const sign=s.num>=0?'+':'';
-      html+='<div class="item"><div class="t" style="color:'+(s.num>=0?'var(--ok)':'var(--bad)')+'">'+s.who+' &nbsp;'+sign+s.num+' 分</div><div class="s">'+s.type+' · '+(s.subject||'不选科')+' · '+s.date+' '+s.time+'</div></div>';
-    });
-  }
-  box.innerHTML = html || '<div class="empty">暂无记录</div>';
-  toast('来源：'+(source||'本地缓存')+' · 学生 '+(data.names||[]).length+' 人 · 记录 '+(data.scores||[]).length+' 条 · 班级 '+curClass);
+  if(!data||!(data.names||[]).length){ box.innerHTML='<div class="empty">暂无数据<br>点右上「设置」填 Token 或 Gist 链接</div>'; updateStatus(); return; }
+  const t=totals(); let html='';
+  if(tab===0){ Object.entries(t).sort((a,b)=>b[1]-a[1]).forEach(([n,v],i)=>{ html+='<div class="item"><div class="t">'+(i+1)+'. '+esc(n)+' &nbsp;'+v+' 分</div><div class="s">第 '+(i+1)+' 名</div></div>'; }); }
+  else if(tab===1){ (data.names||[]).forEach(n=>{ html+='<div class="item"><div class="t">'+esc(n)+'</div><div class="s">学号 '+esc(idOf(n))+' · 总分 '+(t[n]||0)+' 分</div></div>'; }); }
+  else if(tab===2){ (data.customGroups||[]).forEach(g=>{ const {name,ms}=groupMembers(g); const sum=ms.reduce((a,m)=>a+(t[m]||0),0); html+='<div class="item"><div class="t">'+esc(name)+' &nbsp;总分 '+sum+' 分</div><div class="s">'+ms.length+' 人：'+esc(ms.join(' '))+'</div></div>'; }); }
+  else if(tab===3){ (data.goodsList||[]).forEach(g=>{ html+='<div class="item"><div class="t">'+esc(g.name)+'</div><div class="s">'+g.price+' 分</div></div>'; }); (data.buyRecords||[]).forEach(b=>{ html+='<div class="item"><div class="t">'+esc(b.user)+' 购买 '+esc(b.goods)+'（-'+b.price+' 分）</div><div class="s">'+esc(b.time)+(b.buyer?' · '+esc(b.buyer):'')+'</div></div>'; }); }
+  else { const list=(data.scores||[]).filter(s=>inCls(s)&&(subject==='全部'||(s.subject||'不选科')===subject)).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)); list.forEach(s=>{ const sign=s.num>=0?'+':''; html+='<div class="item"><div class="t" style="color:'+(s.num>=0?'var(--ok)':'var(--bad)')+'">'+esc(s.who)+' &nbsp;'+sign+s.num+' 分</div><div class="s">'+esc(s.type)+' · '+esc(s.subject||'不选科')+' · '+esc(s.date)+' '+esc(s.time)+'</div></div>'; }); }
+  box.innerHTML=html||'<div class="empty">暂无记录</div>';
+  updateStatus();
 }
-
+function updateStatus(){
+  const h=getPwd(curClass);
+  toast('来源：'+(source||'本地缓存')+' · 班级 '+curClass+' · 学生 '+((data&&data.names||[]).length)+' 人 · 记录 '+((data&&data.scores||[]).length)+' 条'+(h?' · 已设班级密码':''));
+}
 function applyJson(raw, src){
   try{
     const root=JSON.parse(raw);
-    data=root.data||root;
-    dataClass=root.class||'';
-    source=src||'';
-    if(root.class && CLASSES.indexOf(root.class)>=0) curClass=root.class;
+    data=root.data||root; dataClass=root.class||''; source=src||'';
+    if(root.class&&CLASSES.indexOf(root.class)>=0) curClass=root.class;
+    if(root.classPassword) setPwd(curClass,root.classPassword);
     localStorage.setItem(KEY_CLASS,curClass);
-    localStorage.setItem(KEY_CACHE,JSON.stringify({class:curClass,data:data}));
+    localStorage.setItem(KEY_CACHE,JSON.stringify({class:curClass,data,source}));
     render();
-    if(root.class && root.class!==curClass) toast('备份属于「'+root.class+'」，已提示切换');
   }catch(e){ toast('数据格式错误：'+e.message); }
 }
-
-function rawUrlFrom(link){
-  link=link.trim();
-  if(link.indexOf('gist.githubusercontent.com')>=0) return link;
-  const m=link.match(/gist\.github\.com\/([^\/#]+)\/([0-9a-f]+)/i);
-  if(!m) return null;
-  return 'https://gist.githubusercontent.com/'+m[1]+'/'+m[2]+'/raw/fileos-cloud-backup.json';
-}
-
-const KEY_TOKEN='fileos-m-token';
-function tokenNow(){ return (localStorage.getItem(KEY_TOKEN)||'').trim(); }
-
-async function apiGet(url, token){
-  const r = await fetch(url, { cache:'no-store', headers: token ? { Authorization:'Bearer '+token, Accept:'application/vnd.github+json' } : {} });
-  if(!r.ok) throw new Error('HTTP '+r.status);
-  return r;
-}
-
 async function loadLink(){
-  const link=(localStorage.getItem(KEY_LINK)||'').trim();
-  const token=tokenNow();
-  if(!link && !token){ toast('请先在设置里填 Gist 链接或 Token'); $('dlg').showModal(); return; }
-  toast('正在读取…');
+  const token=tokenNow(), link=linkNow();
+  if(!token&&!link){ render(); return; }
+  toast('正在读取「'+curClass+'」…');
   try{
     if(token){
-      // 1) 有链接：按 id 取文件内容
-      const m=link.match(/gist\.github\.com\/([^\/#]+)\/([0-9a-f]+)/i);
-      let id = m ? m[2] : null;
-      // 2) 没链接：列出 Gist，优先匹配当前班级
-      if(!id){
-        const list=await (await apiGet('https://api.github.com/gists?per_page=100', token)).json();
-        let hit=null, fallback=null;
-        for(const g of list){
-          const files=g.files||{};
-          if(!files['fileos-cloud-backup.json']) continue;
-          if(!fallback) fallback=g;
-          if((g.description||'').indexOf(curClass)>=0){ hit=g; break; }
-        }
-        const pick=hit||fallback;
-        if(!pick) throw new Error('账号里没有 FileOS 备份');
-        id=pick.id;
-      }
-      const full=await (await apiGet('https://api.github.com/gists/'+id, token)).json();
-      const f=(full.files||{})['fileos-cloud-backup.json'];
-      if(!f) throw new Error('该 Gist 里没有 fileos-cloud-backup.json');
-      let content=f.content;
-      if(f.truncated && f.raw_url){
-        const raw=await (await fetch(f.raw_url,{headers:{Authorization:'Bearer '+token}})).text();
-        content=raw;
-      }
-      applyJson(content,'Token 读取');
+      const hit=await findClassBackup(token, curClass);
+      if(!hit) throw new Error('云端没有「'+curClass+'」的备份（请老师在桌面端保存该班）');
+      const files=hit.full.files||{};
+      try{
+        const stRaw=await fileText(token, files[SETTINGS]);
+        if(stRaw){ const st=JSON.parse(stRaw); if(Array.isArray(st.subjects)&&st.subjects.length) subjects=st.subjects; if(Array.isArray(st.scoreTypes)&&st.scoreTypes.length) types=st.scoreTypes; saveSettingsLocal(); }
+      }catch(e){}
+      applyJson(hit.info.data?JSON.stringify({app:'FileOS',class:hit.info.cls||curClass,classPassword:hit.info.passwordHash,data:hit.info.data}):'{}','云端 Gist');
       return;
     }
-    const url=rawUrlFrom(link);
-    if(!url){ toast('链接格式不对'); return; }
-    const r=await fetch(url,{cache:'no-store'});
-    if(!r.ok) throw new Error('HTTP '+r.status);
-    applyJson(await r.text(),'Gist 链接');
-  }catch(e){ toast('读取失败：'+e.message+'\n可改用「导入 JSON 文件」'); }
-}
-
-function boot(){
-  const cache=localStorage.getItem(KEY_CACHE);
-  if(cache){ try{ const o=JSON.parse(cache); data=o.data; curClass=o.class||curClass; source='本地缓存'; }catch(e){} }
-  render();
-  if(localStorage.getItem(KEY_LINK)) loadLink();
+    const m=String(link).match(/gist\.github\.com\/([^\/#]+)\/([0-9a-f]+)/i);
+    let content='';
+    const urls=rawUrlCandidates(link,curClass)||[];
+    for(const u of urls){ try{ const r=await fetch(u,{cache:'no-store'}); if(r.ok){ content=await r.text(); if(content.trim().startsWith('{')) break; } }catch(e){} }
+    if(!content.trim().startsWith('{')&&m){ const full=await apiGet('/gists/'+m[2],''); const f=(full.files||{})[BACKUP]; if(f) content=await fileText('',f); }
+    if(!content.trim().startsWith('{')) throw new Error('链接里没有当前班级备份');
+    applyJson(content,'Gist 链接');
+  }catch(e){ toast('读取失败：'+e.message); }
 }
 
 $('btnRefresh').onclick=loadLink;
 $('btnSet').onclick=()=>{
-  $('inLink').value=localStorage.getItem(KEY_LINK)||'';
-  $('inToken').value='';
-  $('inToken').placeholder = tokenNow() ? '已设置 Token（留空则保持）' : 'ghp_xxx / github_pat_xxx';
+  $('inLink').value=linkNow(); $('inToken').value='';
+  $('inToken').placeholder=tokenNow()?'已设置 Token（留空保持）':'ghp_xxx / github_pat_xxx';
+  $('inSubjects').value=subjects.join(','); $('inTypes').value=types.join(',');
   $('dlg').showModal();
 };
 $('btnClose').onclick=()=>$('dlg').close();
 $('btnSaveLink').onclick=()=>{
   localStorage.setItem(KEY_LINK,$('inLink').value.trim());
-  const t=($('inToken').value||'').trim();
-  if(t) localStorage.setItem(KEY_TOKEN,t);
-  $('inToken').value='';
-  $('dlg').close();
-  loadLink();
+  const t=($('inToken').value||'').trim(); if(t) localStorage.setItem(KEY_TOKEN,t);
+  $('inToken').value=''; $('dlg').close(); loadLink();
 };
+$('btnSaveSettings').onclick=saveSubjectsTypes;
+$('btnSetPwd').onclick=setClassPassword;
+$('btnClearPwd').onclick=async()=>{ setPwd(curClass,''); toast('已清除本班密码（本机）'); };
 $('btnClear').onclick=()=>{ localStorage.removeItem(KEY_CACHE); data=null; source=''; render(); toast('缓存已清除'); };
-$('inFile').onchange=e=>{
-  const f=e.target.files[0]; if(!f) return;
-  const fr=new FileReader();
-  fr.onload=()=>{ applyJson(String(fr.result),'本地文件'); $('dlg').close(); };
-  fr.readAsText(f,'utf-8');
-};
-boot();
+$('inFile').onchange=e=>{ const f=e.target.files[0]; if(!f) return; const fr=new FileReader(); fr.onload=()=>{ applyJson(String(fr.result),'本地文件'); $('dlg').close(); }; fr.readAsText(f,'utf-8'); };
+
+(function boot(){
+  loadSettingsLocal();
+  const cache=localStorage.getItem(KEY_CACHE);
+  if(cache){ try{ const o=JSON.parse(cache); data=o.data; curClass=o.class||curClass; source='本地缓存'; }catch(e){} }
+  render();
+  if(linkNow()||tokenNow()) loadLink();
+})();
 </script>
 </body>
 </html>
