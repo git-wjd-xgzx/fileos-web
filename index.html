@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>FileOS 2.0</title>
+<title>FileOS 2.1</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a2335">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -38,7 +38,7 @@ label{font-size:12px;color:var(--dim);display:block;margin-top:10px}
 </head>
 <body>
 <header>
-  <h1>FileOS <span style="font-size:12px;opacity:.6;font-weight:400">2.0</span></h1>
+  <h1>FileOS <span style="font-size:12px;opacity:.6;font-weight:400">2.1</span></h1>
   <button id="btnRefresh">刷新</button>
   <button id="btnSet">设置</button>
 </header>
@@ -54,6 +54,8 @@ label{font-size:12px;color:var(--dim);display:block;margin-top:10px}
   <input id="inLink" placeholder="https://gist.github.com/用户名/ID" autocapitalize="off" autocorrect="off">
   <label>GitHub Token（gist 读写权限，存本机浏览器）</label>
   <input id="inToken" type="password" placeholder="ghp_xxx / github_pat_xxx" autocapitalize="off" autocorrect="off">
+  <label>局域网同步地址（推荐，比 GitHub 快；老师电脑运行「局域网同步」后填）</label>
+  <input id="inLan" placeholder="http://192.168.1.10:8790" autocapitalize="off" autocorrect="off">
   <label>班级密码（当前班级）</label>
   <div class="btns">
     <button id="btnSetPwd">设置/修改本班密码</button>
@@ -81,7 +83,7 @@ const DEFAULT_TYPES=['积极发言','认真听讲','作业优秀','违反纪律'
 const DESC='FileOS 云端备份';
 const BACKUP='fileos-cloud-backup.json';
 const SETTINGS='fileos-settings.json';
-const KEY_LINK='fileos-m-link', KEY_CLASS='fileos-m-class', KEY_CACHE='fileos-m-cache', KEY_TOKEN='fileos-m-token', KEY_SET='fileos-m-settings';
+const KEY_LAN='fileos-m-lan', KEY_LINK='fileos-m-link', KEY_CLASS='fileos-m-class', KEY_CACHE='fileos-m-cache', KEY_TOKEN='fileos-m-token', KEY_SET='fileos-m-settings';
 let curClass=localStorage.getItem(KEY_CLASS)||'初三9班';
 if(CLASSES.indexOf(curClass)<0) curClass='初三9班';
 let tab=0, subject='全部', data=null, source='', dataClass='';
@@ -95,6 +97,7 @@ function loadSettingsLocal(){
 }
 function saveSettingsLocal(){ try{ localStorage.setItem(KEY_SET, JSON.stringify({subjects,types})); }catch(e){} }
 function subjectsAll(){ return ['全部'].concat(subjects).concat(['不选科']); }
+function lanNow(){ return (localStorage.getItem(KEY_LAN)||'').trim().replace(/\/+$/,''); }
 function tokenNow(){ return (localStorage.getItem(KEY_TOKEN)||'').trim(); }
 function linkNow(){ return (localStorage.getItem(KEY_LINK)||'').trim(); }
 function pwdKey(cls){ return 'fileos-m-pwd-'+cls; }
@@ -280,7 +283,20 @@ function applyJson(raw, src){
     render();
   }catch(e){ toast('数据格式错误：'+e.message); }
 }
+async function loadLAN(){
+  const lan=lanNow();
+  if(!lan) return false;
+  try{
+    const r=await fetch(lan+'/api/backup?class='+encodeURIComponent(curClass),{cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status+(r.status===404?'（该班还没有局域网备份）':''));
+    const obj=await r.json();
+    try{ const st=await (await fetch(lan+'/api/settings',{cache:'no-store'})).json(); if(st&&st.settings){ if(Array.isArray(st.settings.subjects)&&st.settings.subjects.length) subjects=st.settings.subjects; if(Array.isArray(st.settings.scoreTypes)&&st.settings.scoreTypes.length) types=st.settings.scoreTypes; saveSettingsLocal(); } }catch(e){}
+    applyJson(JSON.stringify(obj),'局域网');
+    return true;
+  }catch(e){ toast('局域网读取失败：'+e.message+'（将尝试 GitHub）'); return false; }
+}
 async function loadLink(){
+  if(lanNow()){ if(await loadLAN()) return; }
   const token=tokenNow(), link=linkNow();
   if(!token&&!link){ render(); return; }
   toast('正在读取「'+curClass+'」…');
@@ -308,14 +324,14 @@ async function loadLink(){
 
 $('btnRefresh').onclick=loadLink;
 $('btnSet').onclick=()=>{
-  $('inLink').value=linkNow(); $('inToken').value='';
+  $('inLink').value=linkNow(); $('inToken').value=''; $('inLan').value=lanNow();
   $('inToken').placeholder=tokenNow()?'已设置 Token（留空保持）':'ghp_xxx / github_pat_xxx';
   $('inSubjects').value=subjects.join(','); $('inTypes').value=types.join(',');
   $('dlg').showModal();
 };
 $('btnClose').onclick=()=>$('dlg').close();
 $('btnSaveLink').onclick=()=>{
-  localStorage.setItem(KEY_LINK,$('inLink').value.trim());
+  localStorage.setItem(KEY_LINK,$('inLink').value.trim()); localStorage.setItem(KEY_LAN,($('inLan').value||'').trim().replace(/\/+$/,''));
   const t=($('inToken').value||'').trim(); if(t) localStorage.setItem(KEY_TOKEN,t);
   $('inToken').value=''; $('dlg').close(); loadLink();
 };
